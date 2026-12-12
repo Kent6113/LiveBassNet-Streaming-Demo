@@ -52,6 +52,11 @@
     </section>
     <div id="groups" style="display:grid;gap:30px"></div>
     <section style="display:grid;gap:12px">
+      <h2>No beat tracker: v2 with rhythm feedback (work in progress, 12 December)</h2>
+      <p class="muted">Real songs (MUSDB18 test, MoisesDB held out; the clips of the sections below), 30 s from 40 s, live from the song start, z = 0. <b>demo</b>: the page's model as heard so far (beat tracker). <b>slim3m</b>: the same architecture trained on a large multitrack collection, with the beat tracker. <b>v2</b>: the new model without any beat tracker, trained on the same collection. <b>v2_rfb</b>: v2 that also hears, 50 ms late, the notes it has itself played (rhythm feedback); it fixes most of v2's surplus sixteenth notes. The last three are decoded as in our evaluation, without pitch correction.</p>
+      <div id="v2" style="display:grid;gap:12px"></div>
+    </section>
+    <section style="display:grid;gap:12px">
       <h2>Songs the model was trained on: slim3 against B</h2>
       <p class="muted">An earlier comparison on 30 s of training songs (MUSDB18 and Slakh2100): the light model slim3 and the full model B, both fine-tuned on MUSDB18 + Slakh, against the real bass.</p>
       <div id="train" style="display:grid;gap:12px"></div>
@@ -195,6 +200,23 @@ for (const c of groove) {
   el.querySelector('.ctop span').textContent = `Slakh2100 test (held out) · from ${c.start_s} s`;
   player(el, { state: { v: keys[0], m: 'band' }, path: st => 'groove/' + (st.m === 'solo' ? 'bass_only/' : '') + c.files[st.v] }, 30);
   $('#groove').appendChild(el);
+}
+
+let v2Clips = [];
+try { v2Clips = await v.json('v2/index.json'); } catch (e) { v2Clips = []; }
+for (const c of v2Clips) {
+  const el = document.createElement('article'); el.className = 'panel clip';
+  const keys = Object.keys(c.files);
+  el.innerHTML = `<div class="ctop"><h3></h3><span class="small muted"></span></div>
+    <div class="row"><button class="btn play" type="button">Play</button>
+      <div class="seg" data-k="v" role="group" aria-label="Which bass">${keys.map((k, i) => `<button type="button" data-v="${k}" aria-pressed="${i === 0}">${k === 'real' ? 'Real' : k}</button>`).join('')}</div>
+      <div class="seg" data-k="m" role="group" aria-label="Mix"><button type="button" data-v="band" aria-pressed="true">With band</button><button type="button" data-v="solo" aria-pressed="false">Bass only</button></div>
+      <span class="time">0.0 / 30.0 s</span></div>
+    <div class="stats">${keys.filter(k => c.stats[k]).map(k => `<span>${k}: <b>${c.stats[k].notes_per_min}</b> notes/min</span>`).join('')}</div>`;
+  el.querySelector('h3').textContent = c.song;
+  el.querySelector('.ctop span').textContent = `${c.kind} · from ${c.start_s} s`;
+  player(el, { state: { v: keys[0], m: 'band' }, path: st => 'v2/' + (st.m === 'solo' ? 'bass_only/' : '') + c.files[st.v] }, 30);
+  $('#v2').appendChild(el);
 }
 
 let grClips = [];
