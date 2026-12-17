@@ -11,20 +11,25 @@
 <style>
   #drop { border: 1.5px dashed var(--line); border-radius: 8px; padding: 18px; cursor: pointer; display: flex; gap: 14px; align-items: center; flex-wrap: wrap; }
   #drop.over { border-color: var(--accent); }
-  canvas#roll { width: 100%; height: 140px; display: block; border-radius: 6px; background: var(--ground, rgba(127,127,127,.08)); cursor: pointer; }
+  canvas#roll { width: 100%; height: 150px; display: block; border-radius: 6px; background: rgba(127,127,127,.08); cursor: pointer; }
+  canvas#pad { width: 220px; height: 220px; display: block; border-radius: 8px; background: rgba(127,127,127,.08); cursor: crosshair; touch-action: none; }
   .bar { height: 6px; border-radius: 3px; background: var(--line); overflow: hidden; }
   .bar > i { display: block; height: 100%; width: 0; background: var(--accent); transition: width .2s; }
   .stats { display: flex; flex-wrap: wrap; gap: 4px 18px; font-size: .86rem; color: var(--muted); }
   .stats b { font-family: var(--mono, monospace); font-weight: 500; color: var(--ink); }
   label.inl { display: inline-flex; gap: 8px; align-items: center; font-size: .9rem; }
   input[type=range] { width: 140px; }
+  .modes { display: flex; gap: 18px; flex-wrap: wrap; }
+  .ctl { display: flex; gap: 22px; flex-wrap: wrap; align-items: flex-start; }
+  .ctl[hidden] { display: none; }
+  output { font-family: var(--mono, monospace); font-size: .85rem; }
 </style>
 </head>
 <body>
 <div class="wrap">
   <span class="eyebrow"><a href="../">LiveBassNet</a> · v2, no beat tracker</span>
   <h1>A bass player without a beat tracker</h1>
-  <p class="lead">Load a song without its bass (or any song) and hear the v2 model play along. It hears only the band, never looks ahead, and has no separate beat tracker: it keeps time from the music and from the notes it has itself just played. Nothing to tune: the note density and the bass's register are chosen by the model from the band.</p>
+  <p class="lead">Load a song without its bass (or any song) and hear the v2 model play along, live. It hears only the band, never looks ahead, and has no separate beat tracker: it keeps time from the music and from the notes it has itself just played.</p>
   <div id="gate"></div>
   <div id="content" hidden style="display:grid;gap:16px">
     <section class="panel">
@@ -38,18 +43,35 @@
       <p class="small err" id="err" hidden></p>
     </section>
     <section class="panel">
+      <div class="modes" role="radiogroup" aria-label="Mode">
+        <label class="inl"><input type="radio" name="mode" value="auto" checked> <b>Automatic</b> <span class="muted small">(recommended: nothing to tune)</span></label>
+        <label class="inl"><input type="radio" name="mode" value="manual"> <b>Manual</b> <span class="muted small">(style pad and onset threshold)</span></label>
+      </div>
+      <div class="ctl" id="ctlAuto">
+        <label class="inl">Density <input type="range" id="dens" min="50" max="150" value="100"><output id="densOut">1.00×</output></label>
+        <span class="small muted">The model chooses how many notes to play and the bass's register from the band; density scales the number of notes it aims for.</span>
+      </div>
+      <div class="ctl" id="ctlManual" hidden>
+        <div><canvas id="pad" aria-label="Style pad: drag to change the style variable z"></canvas>
+          <div class="row small"><span>z = <output id="zOut">(0.00, 0.00)</output></span><button class="btn ghost" id="z0" type="button">Centre</button></div></div>
+        <div style="display:grid;gap:10px">
+          <label class="inl">Onset threshold <input type="range" id="thr" min="4" max="40" value="25"><output id="thrOut">0.25</output></label>
+          <span class="small muted" style="max-width:40ch">The style variable z steers register, density and rhythm, as learned in training (0 is the average style). A lower threshold plays more notes.</span>
+        </div>
+      </div>
+    </section>
+    <section class="panel">
       <div class="row">
         <button class="btn" id="play" type="button" disabled>Play</button>
         <label class="inl">Band <input type="range" id="gBand" min="0" max="100" value="80"></label>
         <label class="inl">Bass <input type="range" id="gBass" min="0" max="100" value="90"></label>
-        <label class="inl">Density <input type="range" id="dens" min="50" max="150" value="100"><output id="densOut">1.00×</output></label>
-        <button class="btn ghost" id="redo" type="button" disabled>Regenerate</button>
+        <span class="small muted" id="clock"></span>
       </div>
       <canvas id="roll" aria-label="Generated bass notes over time; click to seek"></canvas>
       <div class="stats" id="stats"></div>
     </section>
     <section class="panel small muted">
-      <p><b>What runs.</b> LiveBassNet v2 with rhythm feedback (about 330,000 parameters), trained on 20,000 real multitracks. The band is turned into the same causal constant-Q transform used in training (16 kHz, 10 ms frames). The model runs in your browser (onnxruntime-web) four frames at a time; after each step the note starts it commits to are fed back to it 50 ms later, as a bassist hears what they just played. The onset threshold is set automatically: the notes played so far track the number the model itself expects (calibrated on validation songs); “Density” scales that expectation. The style variable z comes from a small band-only network and only steers the pitch (register). The whole song is generated first, causally, frame by frame, then played back with a simple synth.</p>
+      <p><b>What runs.</b> LiveBassNet v2 with rhythm feedback (about 330,000 parameters), trained on 20,000 real multitracks. The band is turned into the same causal constant-Q transform used in training (16 kHz, 10 ms frames). The model runs in your browser (onnxruntime-web) four frames at a time, about 0.4 s ahead of what you hear; after each step the note starts it commits to are fed back to it 50 ms later, as a bassist hears what they just played. Changes of the controls reach the notes about 0.4 s later. <b>Automatic:</b> the onset threshold follows the number of notes the model itself expects (calibrated on validation songs), and the style variable z comes from a small band-only network and only steers the pitch (register). <b>Manual:</b> z from the pad on the whole model and a fixed threshold, as in training. Seeking or switching mode re-runs the model from the start of the song up to that point (about ten times faster than real time). Notes are played by a simple synth.</p>
       <p>The model and its weights are unpublished research; please do not share them or this page.</p>
     </section>
   </div>
@@ -58,36 +80,42 @@
 <script type="module">
 import { unlock } from '../common/vault.js';
 const $ = id => document.getElementById(id);
-const SR16 = 16000, MAX_S = 240, FPS = 100;
-let worker = null, ready = false, ctx = null, songBuf = null, bassBuf = null, notes = [], nFr = 0;
-let srcA = null, srcB = null, gA = null, gB = null, playing = false, t0 = 0, offset = 0, raf = 0;
+const SR16 = 16000, MAX_S = 240, FPS = 100, LEAD = 40, ZMAX = 3;
+let worker = null, ready = false, ctx = null, songBuf = null, nFr = 0;
+let notes = [], genFrame = 0, inFlight = false, resetting = false, resetId = 0, mode = 'auto';
+let srcA = null, gA = null, gB = null, lp = null, playing = false, t0 = 0, offset = 0, raf = 0, timer = 0;
+const voices = new Map();                   // note start frame -> {o, g}
+const z = [0, 0];
 
 const err = msg => { $('err').textContent = msg || ''; $('err').hidden = !msg; };
 const status = (s, f) => { $('status').textContent = s || ''; $('bar').style.width = `${Math.round(100 * (f ?? 0))}%`; };
+const params = () => ({ density: +$('dens').value / 100, z: z.slice(), thr: +$('thr').value / 100 });
 
 const v = await unlock('../private', $('gate'));
 $('content').hidden = false;
 status('Loading the model…', 0);
-const [model, cfg] = await Promise.all([v.bytes('v2web/model.onnx'), v.json('v2web/config.json')]);
+const [mAuto, mMan, cfg] = await Promise.all([v.bytes('v2web/model.onnx'), v.bytes('v2web/model_manual.onnx'), v.json('v2web/config.json')]);
 const strip = s => s.replace(/^export\s+/gm, '').replace(/^import .*$/gm, '');
 const [core, engine, wk] = await Promise.all(['../upload/core.js', 'engine.js', 'worker.js'].map(u => fetch(u).then(r => r.text())));
 const src = wk.replace(/^importScripts\(.*\);$/m, m => m + '\n' + strip(core) + '\n' + strip(engine));
 worker = new Worker(URL.createObjectURL(new Blob([src], { type: 'text/javascript' })));
-worker.onerror = e => { err(`The model could not start: ${e.message || 'worker error'}`); };
+worker.onerror = e => err(`The model could not start: ${e.message || 'worker error'}`);
 worker.onmessage = ({ data: m }) => {
   if (m.type === 'ready') { ready = true; status('Ready. Load a song.', 0); }
-  else if (m.type === 'progress') status(`${m.stage}… ${Math.round(100 * m.f)}%`, m.f);
+  else if (m.type === 'loaded') resetTo(0);
+  else if (m.type === 'progress') status(`Running the model up to here… ${Math.round(100 * m.f)}%`, m.f);
+  else if (m.type === 'reset') onReset(m);
+  else if (m.type === 'notes') onNotes(m);
   else if (m.type === 'error') { err(m.message); status('', 0); }
-  else if (m.type === 'done') onNotes(m);
 };
-worker.postMessage({ type: 'init', model: model.buffer, cfg }, [model.buffer]);
+worker.postMessage({ type: 'init', auto: mAuto.buffer, manual: mMan.buffer, cfg }, [mAuto.buffer, mMan.buffer]);
 
 function audioCtx() { return ctx || (ctx = new (window.AudioContext || window.webkitAudioContext)()); }
 
+// ---------------- loading: decode, resample, CQT in parallel ----------------
 async function loadSong(arrayBuf, name) {
   if (!ready) { err('The model is still loading; try again in a moment.'); return; }
-  err(''); stop(); $('play').disabled = true; $('redo').disabled = true;
-  $('song').textContent = name; status('Decoding…', 0);
+  err(''); stop(); $('play').disabled = true; $('song').textContent = name; status('Decoding…', 0);
   const c = audioCtx();
   let buf;
   try { buf = await c.decodeAudioData(arrayBuf); } catch { err(`Could not decode “${name}”. Try a WAV or MP3 file.`); status('', 0); return; }
@@ -98,10 +126,9 @@ async function loadSong(arrayBuf, name) {
   const s = off.createBufferSource(); s.buffer = songBuf; s.connect(off.destination); s.start();
   const audio16 = (await off.startRendering()).getChannelData(0).slice();
   const cqt = await parallelCQT(audio16);
-  worker.postMessage({ type: 'song', cqt, n: cqt.length / 264, density: +$('dens').value / 100 }, [cqt.buffer]);
+  nFr = cqt.length / 264; offset = 0;
+  worker.postMessage({ type: 'song', cqt, n: nFr }, [cqt.buffer]);
 }
-
-// The CQT of the whole clip, split in frame ranges over helper workers (core.js only).
 const cqtSrc = URL.createObjectURL(new Blob([strip(core) + `
 let ks = null;
 onmessage = ({ data: m }) => { ks = ks || makeKernels(); const out = cqtFrames(m.audio, ks, m.a, m.b); postMessage({ a: m.a, out }, [out.buffer]); };`],
@@ -121,71 +148,144 @@ async function parallelCQT(audio) {
   return cqt;
 }
 
-async function onNotes(m) {
-  notes = m.notes; nFr = m.n;
-  bassBuf = await renderBass(notes, songBuf.duration, songBuf.sampleRate);
-  const npm = notes.length / (m.n / FPS / 60);
-  $('stats').innerHTML = `<span>notes: <b>${notes.length}</b></span><span>per minute: <b>${npm.toFixed(0)}</b></span>`
-    + `<span>mean onset threshold: <b>${m.thrMean.toFixed(3)}</b></span><span>model time: <b>${m.seconds.toFixed(1)} s</b> for <b>${(m.n / FPS).toFixed(0)} s</b> of music</span>`;
-  status('Done.', 1); $('play').disabled = false; $('redo').disabled = false; offset = 0; draw();
+// ---------------- the model: reset (catch up) and live advance ----------------
+function resetTo(frame, then) {
+  resetting = true; inFlight = false; $('play').disabled = true;
+  status(frame > 0 ? 'Running the model up to here…' : 'Starting the model…', 0);
+  worker.postMessage({ type: 'reset', id: ++resetId, mode, to: frame, params: params() });
+  resetTo.then = then;
 }
-
-// A plain synth: a filtered sawtooth with a short attack and decay per note.
-async function renderBass(ns, dur, sr) {
-  const off = new OfflineAudioContext(1, Math.ceil(dur * sr), sr);
-  const lp = off.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 900; lp.Q.value = 0.7; lp.connect(off.destination);
-  for (const nt of ns) {
-    const a = nt.start / FPS, b = Math.min(dur, nt.end / FPS);
-    if (b <= a) continue;
-    const o = off.createOscillator(); o.type = 'sawtooth'; o.frequency.value = 440 * Math.pow(2, (nt.pitch - 69) / 12);
-    const g = off.createGain(); g.gain.setValueAtTime(0, a); g.gain.linearRampToValueAtTime(0.35, a + 0.005);
-    g.gain.setTargetAtTime(0.18, a + 0.005, 0.12); g.gain.setTargetAtTime(0, Math.max(a + 0.01, b - 0.01), 0.015);
-    o.connect(g); g.connect(lp); o.start(a); o.stop(b + 0.1);
+function onReset(m) {
+  if (m.id !== resetId) return;
+  resetting = false; notes = m.notes.slice(); if (m.active) notes.push(m.active);
+  genFrame = m.frame; status('', 0); $('play').disabled = false; draw(); stats();
+  const f = resetTo.then; resetTo.then = null; if (f) f();
+}
+function onNotes(m) {
+  inFlight = false; if (resetting) return;
+  genFrame = m.frame;
+  for (const nt of m.ended) {
+    const i = notes.findIndex(x => x.start === nt.start && x.end === undefined);
+    if (i >= 0) notes[i] = nt; else notes.push(nt);
+    const vc = voices.get(nt.start);
+    if (vc && playing) release(vc, t0 + nt.end / FPS);
   }
-  return off.startRendering();
+  for (const nt of m.started) {
+    if (!notes.some(x => x.start === nt.start)) notes.push(nt);
+    if (playing) noteOn(nt);
+  }
+  stats();
+}
+function pump() {
+  if (!playing || inFlight || resetting) return;
+  const now = Math.floor((ctx.currentTime - t0) * FPS);
+  if (genFrame < Math.min(nFr, now + LEAD)) { inFlight = true; worker.postMessage({ type: 'advance', to: now + LEAD, params: params() }); }
 }
 
+// ---------------- sound ----------------
+function noteOn(nt) {
+  const a = t0 + nt.start / FPS;
+  if (a < ctx.currentTime - 0.03) return;                 // too late (the model fell behind): skip
+  const o = ctx.createOscillator(); o.type = 'sawtooth'; o.frequency.value = 440 * Math.pow(2, (nt.pitch - 69) / 12);
+  const g = ctx.createGain(), at = Math.max(a, ctx.currentTime);
+  g.gain.setValueAtTime(0, at); g.gain.linearRampToValueAtTime(0.35, at + 0.005); g.gain.setTargetAtTime(0.18, at + 0.005, 0.12);
+  o.connect(g); g.connect(lp); o.start(at);
+  const vc = { o, g }; voices.set(nt.start, vc);
+  if (nt.end !== undefined) release(vc, t0 + nt.end / FPS);
+}
+function release(vc, at) {
+  const t = Math.max(at, ctx.currentTime);
+  vc.g.gain.cancelScheduledValues(t); vc.g.gain.setTargetAtTime(0, t, 0.015); vc.o.stop(t + 0.15);
+}
 function play() {
   const c = audioCtx(); if (c.state === 'suspended') c.resume();
   gA = c.createGain(); gB = c.createGain(); gA.connect(c.destination); gB.connect(c.destination); gains();
+  lp = c.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 900; lp.Q.value = 0.7; lp.connect(gB);
   srcA = c.createBufferSource(); srcA.buffer = songBuf; srcA.connect(gA);
-  srcB = c.createBufferSource(); srcB.buffer = bassBuf; srcB.connect(gB);
-  t0 = c.currentTime + 0.05 - offset; srcA.start(t0 + offset, offset); srcB.start(t0 + offset, offset);
+  t0 = c.currentTime + 0.25 - offset; srcA.start(t0 + offset, offset);
   srcA.onended = () => { if (playing && ctx.currentTime - t0 >= songBuf.duration - 0.1) { stop(); offset = 0; draw(); } };
-  playing = true; $('play').textContent = 'Stop'; loop();
+  playing = true; $('play').textContent = 'Stop';
+  for (const nt of notes) if (nt.start / FPS >= offset && (nt.end === undefined || nt.end / FPS > offset)) noteOn(nt);   // already generated, ahead
+  timer = setInterval(pump, 40); pump(); loop();
 }
 function stop() {
   if (!playing) return;
   offset = Math.min(songBuf.duration, ctx.currentTime - t0);
-  try { srcA.stop(); srcB.stop(); } catch {}
-  playing = false; $('play').textContent = 'Play'; cancelAnimationFrame(raf);
+  try { srcA.stop(); } catch {}
+  for (const vc of voices.values()) { try { vc.g.gain.cancelScheduledValues(0); vc.g.gain.value = 0; vc.o.stop(); } catch {} }
+  voices.clear(); clearInterval(timer); cancelAnimationFrame(raf);
+  playing = false; $('play').textContent = 'Play'; draw();
+}
+// To continue from `offset` the model must have reached it and not much more (live controls).
+function startAt() {
+  const f = Math.floor(offset * FPS);
+  if (genFrame >= f && genFrame <= f + 2 * LEAD) play();
+  else resetTo(f, play);
 }
 function gains() { if (gA) { gA.gain.value = $('gBand').value / 100; gB.gain.value = $('gBass').value / 100; } }
 function loop() { draw(); raf = requestAnimationFrame(loop); }
 
+// ---------------- drawing ----------------
+function stats() {
+  const done = notes.filter(n => n.end !== undefined).length, secs = genFrame / FPS;
+  $('stats').innerHTML = `<span>notes so far: <b>${done}</b></span>` + (secs > 5 ? `<span>per minute: <b>${(60 * done / secs).toFixed(0)}</b></span>` : '')
+    + `<span>model at <b>${secs.toFixed(1)} s</b> of <b>${(nFr / FPS).toFixed(0)} s</b></span>`;
+}
 function draw() {
   const cv = $('roll'), dpr = window.devicePixelRatio || 1, w = cv.clientWidth, h = cv.clientHeight;
   cv.width = w * dpr; cv.height = h * dpr; const g = cv.getContext('2d'); g.scale(dpr, dpr); g.clearRect(0, 0, w, h);
+  const now = playing ? ctx.currentTime - t0 : offset;
+  $('clock').textContent = songBuf ? `${now.toFixed(1)} / ${songBuf.duration.toFixed(1)} s` : '';
   if (!nFr) return;
-  const now = playing ? ctx.currentTime - t0 : offset, span = 12, x0 = Math.max(0, now - span / 3);
-  let lo = 127, hi = 0; for (const nt of notes) { lo = Math.min(lo, nt.pitch); hi = Math.max(hi, nt.pitch); }
-  lo -= 2; hi += 2; const y = p => h - (p - lo + 0.5) / (hi - lo + 1) * h, rh = Math.max(2, h / (hi - lo + 1) - 1);
+  const span = 12, x0 = Math.max(0, now - span / 2);
+  let lo = 28, hi = 64; for (const nt of notes) { lo = Math.min(lo, nt.pitch - 2); hi = Math.max(hi, nt.pitch + 2); }
+  const y = p => h - (p - lo + 0.5) / (hi - lo + 1) * h, rh = Math.max(2, h / (hi - lo + 1) - 1);
   const css = getComputedStyle(document.documentElement);
+  g.fillStyle = 'rgba(127,127,127,.12)'; g.fillRect(Math.max(0, (genFrame / FPS - x0) / span * w), 0, w, h);   // not generated yet
   g.fillStyle = css.getPropertyValue('--accent') || '#0f7c74';
   for (const nt of notes) {
-    const a = nt.start / FPS, b = nt.end / FPS;
+    const a = nt.start / FPS, b = (nt.end ?? genFrame) / FPS;
     if (b < x0 || a > x0 + span) continue;
     g.fillRect((a - x0) / span * w, y(nt.pitch) - rh / 2, Math.max(2, (b - a) / span * w - 1), rh);
   }
   g.fillStyle = css.getPropertyValue('--ink') || '#222'; g.fillRect((now - x0) / span * w, 0, 1.5, h);
 }
+function drawPad() {
+  const cv = $('pad'), dpr = window.devicePixelRatio || 1, w = cv.clientWidth, h = cv.clientHeight;
+  cv.width = w * dpr; cv.height = h * dpr; const g = cv.getContext('2d'); g.scale(dpr, dpr);
+  const css = getComputedStyle(document.documentElement);
+  g.strokeStyle = 'rgba(127,127,127,.35)'; g.beginPath(); g.moveTo(w / 2, 0); g.lineTo(w / 2, h); g.moveTo(0, h / 2); g.lineTo(w, h / 2); g.stroke();
+  g.fillStyle = css.getPropertyValue('--accent') || '#0f7c74';
+  g.beginPath(); g.arc((z[0] / ZMAX + 1) / 2 * w, (1 - (z[1] / ZMAX + 1) / 2) * h, 7, 0, 2 * Math.PI); g.fill();
+  $('zOut').textContent = `(${z[0].toFixed(2)}, ${z[1].toFixed(2)})`;
+}
+function padAt(e) {
+  const r = $('pad').getBoundingClientRect();
+  z[0] = Math.max(-ZMAX, Math.min(ZMAX, ((e.clientX - r.left) / r.width * 2 - 1) * ZMAX));
+  z[1] = Math.max(-ZMAX, Math.min(ZMAX, (1 - (e.clientY - r.top) / r.height * 2) * ZMAX));
+  drawPad();
+}
 
-$('play').onclick = () => (playing ? stop() : play());
+// ---------------- controls ----------------
+$('play').onclick = () => (playing ? stop() : startAt());
 $('gBand').oninput = $('gBass').oninput = gains;
 $('dens').oninput = () => { $('densOut').textContent = `${(+$('dens').value / 100).toFixed(2)}×`; };
-$('redo').onclick = () => { stop(); $('play').disabled = true; $('redo').disabled = true; worker.postMessage({ type: 'redo', density: +$('dens').value / 100 }); };
-$('roll').onclick = e => { if (!nFr) return; const was = playing; stop(); const r = $('roll').getBoundingClientRect();
-  const now = offset, x0 = Math.max(0, now - 4); offset = Math.max(0, Math.min(songBuf.duration - 0.5, x0 + (e.clientX - r.left) / r.width * 12)); draw(); if (was) play(); };
+$('thr').oninput = () => { $('thrOut').textContent = (+$('thr').value / 100).toFixed(2); };
+$('z0').onclick = () => { z[0] = z[1] = 0; drawPad(); };
+$('pad').onpointerdown = e => { $('pad').setPointerCapture(e.pointerId); padAt(e); };
+$('pad').onpointermove = e => { if (e.buttons) padAt(e); };
+for (const r of document.querySelectorAll('input[name=mode]')) r.onchange = () => {
+  mode = r.value; $('ctlAuto').hidden = mode !== 'auto'; $('ctlManual').hidden = mode !== 'manual';
+  if (mode === 'manual') drawPad();
+  if (!nFr) return;
+  const was = playing; stop(); resetTo(Math.floor(offset * FPS), was ? play : null);
+};
+$('roll').onclick = e => {
+  if (!nFr) return; const was = playing; stop();
+  const r = $('roll').getBoundingClientRect(), x0 = Math.max(0, offset - 6);
+  offset = Math.max(0, Math.min(songBuf.duration - 0.5, x0 + (e.clientX - r.left) / r.width * 12));
+  draw(); if (was) startAt();
+};
 const pick = async f => { if (f) await loadSong(await f.arrayBuffer(), f.name); };
 $('drop').onclick = e => { if (e.target.id !== 'example') $('file').click(); };
 $('drop').onkeydown = e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); $('file').click(); } };
@@ -194,7 +294,7 @@ $('drop').ondragover = e => { e.preventDefault(); $('drop').classList.add('over'
 $('drop').ondragleave = () => $('drop').classList.remove('over');
 $('drop').ondrop = e => { e.preventDefault(); $('drop').classList.remove('over'); pick(e.dataTransfer.files[0]); };
 $('example').onclick = async () => { err(''); const r = await fetch('../upload/example.mp3'); await loadSong(await r.arrayBuffer(), 'Example'); };
-window.addEventListener('resize', draw);
+window.addEventListener('resize', () => { draw(); if (mode === 'manual') drawPad(); });
 </script>
 </body>
 </html>
